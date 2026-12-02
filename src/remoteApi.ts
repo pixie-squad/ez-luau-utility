@@ -535,7 +535,7 @@ function extractUserUuid(value: unknown): string | undefined {
     return undefined;
   }
 
-  for (const key of ["user_uuid", "author_uuid", "uuid"] as const) {
+  for (const key of ["user_uuid", "user_id", "author_uuid", "uuid"] as const) {
     const uuid = value[key];
     if (typeof uuid === "string" && uuid.length > 0) {
       return uuid;
@@ -560,7 +560,10 @@ function parseScriptList(
     scripts = value;
   } else if (isRecord(value) && Array.isArray(value.scripts)) {
     scripts = value.scripts;
-  } else if (isRecord(value) && typeof value.uuid === "string") {
+  } else if (
+    isRecord(value) &&
+    (typeof value.script_id === "string" || typeof value.uuid === "string")
+  ) {
     scripts = [value];
   }
 
@@ -587,8 +590,8 @@ function parseScriptSummary(
   }
 
   return {
-    uuid: requiredString(value, "uuid", endpoint, index),
-    author_uuid: requiredString(value, "author_uuid", endpoint, index),
+    uuid: requiredString(value, ["script_id", "uuid"], endpoint, index),
+    author_uuid: requiredString(value, ["author_uuid", "author_id"], endpoint, index),
     name: requiredString(value, "name", endpoint, index),
     created_at: requiredString(value, "created_at", endpoint, index),
     updated_at: requiredString(value, "updated_at", endpoint, index),
@@ -601,18 +604,22 @@ function parseScriptSummary(
 
 function requiredString(
   value: Record<string, unknown>,
-  key: string,
+  keys: string | readonly string[],
   endpoint: string,
   index: number
 ): string {
-  const item = value[key];
-  if (typeof item !== "string") {
-    throw new RemoteApiError(
-      `Script ${index + 1} from ${endpoint} has an invalid ${key} field.`,
-      { endpoint }
-    );
+  // The deployed API renames fields between releases, so accept any known alias.
+  const candidates = typeof keys === "string" ? [keys] : keys;
+  for (const key of candidates) {
+    const item = value[key];
+    if (typeof item === "string") {
+      return item;
+    }
   }
-  return item;
+  throw new RemoteApiError(
+    `Script ${index + 1} from ${endpoint} has an invalid ${candidates[0]} field.`,
+    { endpoint }
+  );
 }
 
 function isCookieName(value: string): boolean {

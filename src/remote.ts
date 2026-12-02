@@ -18,9 +18,10 @@ import {
   type BattleSettingGroupId,
   type BattleSettingsState
 } from "./battleSettings";
+import { bundleOptionsFor } from "./bundleOptions";
 import { BundleError, compileBundle } from "./compiler";
-import { resolveDarkluaPath } from "./darklua";
 import { createScriptingDeeplink } from "./deeplink";
+import { DesktopLaunchError, openDeeplinkWithDesktopApp } from "./desktop";
 import { VscodeFileHost } from "./fileHost";
 import {
   isGeneratedBundlePath,
@@ -56,7 +57,6 @@ export const REMOTE_BATTLE_SETTINGS_COMMAND =
 
 const CONFIGURATION_SECTION = "ezLuauUtility.remote";
 const ADB_CONFIGURATION_SECTION = "ezLuauUtility.adb";
-const DARKLUA_CONFIGURATION_SECTION = "ezLuauUtility.darklua";
 const CREDENTIALS_SECRET_KEY = "ezLuauUtility.remote.credentials";
 const SESSION_SECRET_KEY = "ezLuauUtility.remote.session";
 const USER_UUID_STATE_KEY = "ezLuauUtility.remote.userUuid";
@@ -75,6 +75,10 @@ type UploadTarget =
 interface UploadTargetQuickPickItem extends vscode.QuickPickItem {
   readonly target: UploadTarget;
 }
+
+type DeeplinkLaunchOutcome =
+  | { readonly kind: "launched"; readonly message: string }
+  | { readonly kind: "fallback"; readonly message: string; readonly error: boolean };
 
 type BattleSettingsAction =
   | { readonly kind: "group"; readonly group: BattleSettingGroupId }
@@ -232,42 +236,86 @@ export class RemoteController implements vscode.Disposable {
       return;
     }
 
+    const outcome = await vscode.window.withProgress(
+      {
+        location: vscode.ProgressLocation.Notification,
+        title: "Starting battle…",
+        cancellable: false
+      },
+      () => this.launchDeeplink(deeplink, selectedScript.name)
+    );
+
+    if (outcome.kind === "launched") {
+      await vscode.window.showInformationMessage(outcome.message);
+      return;
+    }
+
+    await this.copyDeeplink(
+      deeplink,
+      `${outcome.message} The deeplink was copied to the clipboard.`,
+      outcome.error
+    );
+  }
+
+  /**
+   * Tries an authorized ADB device first, since connecting one is a
+   * deliberate choice, then whichever local application is registered for
+   * the deeplink scheme.
+   */
+  private async launchDeeplink(
+    deeplink: string,
+    scriptName: string
+  ): Promise<DeeplinkLaunchOutcome> {
+    const failures: string[] = [];
+
     const adbPath = vscode.workspace
       .getConfiguration(ADB_CONFIGURATION_SECTION)
       .get<string>("path", "adb");
-
     try {
-      const result = await vscode.window.withProgress(
-        {
-          location: vscode.ProgressLocation.Notification,
-          title: "Starting battle on the connected Android device…",
-          cancellable: false
-        },
-        () => openDeeplinkWithAdb(deeplink, { adbPath })
-      );
-
+      const result = await openDeeplinkWithAdb(deeplink, { adbPath });
       if (result.kind === "launched") {
-        await vscode.window.showInformationMessage(
-          `Started “${selectedScript.name}” on Android device ${result.serial}.`
-        );
-        return;
+        return {
+          kind: "launched",
+          message: `Started “${scriptName}” on Android device ${result.serial}.`
+        };
       }
-
-      await this.copyDeeplink(
-        deeplink,
-        "No authorized Android device is available through ADB. The deeplink was copied to the clipboard."
-      );
     } catch (error) {
-      const message =
+      failures.push(
         error instanceof AdbLaunchError
           ? error.message
-          : `ADB could not start the application: ${errorMessage(error)}`;
-      await this.copyDeeplink(
-        deeplink,
-        `${message} The deeplink was copied to the clipboard.`,
-        true
+          : `ADB could not start the application: ${errorMessage(error)}`
       );
     }
+
+    // In a remote window the extension host is not on the user's machine,
+    // so a locally registered application would open in the wrong place.
+    if (vscode.env.remoteName === undefined) {
+      try {
+        const result = await openDeeplinkWithDesktopApp(deeplink);
+        if (result.kind === "launched") {
+          return {
+            kind: "launched",
+            message: `Started “${scriptName}” in ${result.application}.`
+          };
+        }
+      } catch (error) {
+        failures.push(
+          error instanceof DesktopLaunchError
+            ? error.message
+            : "The deeplink could not be opened in a local application."
+        );
+      }
+    }
+
+    if (failures.length > 0) {
+      return { kind: "fallback", message: failures.join(" "), error: true };
+    }
+    return {
+      kind: "fallback",
+      message:
+        "No authorized Android device or installed application can open the deeplink.",
+      error: false
+    };
   }
 
   async overwriteActiveFile(script: RemoteScriptSummary): Promise<boolean> {
@@ -512,14 +560,11 @@ export class RemoteController implements vscode.Disposable {
           cancellable: false
         },
         () =>
-          compileBundle(entry.entryPath, host, {
-            darkluaPath: resolveDarkluaPath(
-              this.context.extensionPath,
-              vscode.workspace
-                .getConfiguration(DARKLUA_CONFIGURATION_SECTION)
-                .get<string>("path", "")
-            )
-          })
+          compileBundle(
+            entry.entryPath,
+            host,
+            bundleOptionsFor(this.context, vscode.Uri.file(entry.workspaceRoot))
+          )
       );
       return {
         content: result.code,

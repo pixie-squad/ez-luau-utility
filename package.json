@@ -1,8 +1,8 @@
 {
   "name": "ez-luau-utility",
   "displayName": "ez-luau-utility",
-  "description": "Bundle static relative Luau requires and manage DonutQuine scripts from the VS Code sidebar.",
-  "version": "0.3.2",
+  "description": "Bundle static relative Luau requires, expand user-defined build-time macros, and manage DonutQuine scripts from the VS Code sidebar.",
+  "version": "0.5.2",
   "publisher": "local-tools",
   "license": "UNLICENSED",
   "private": true,
@@ -17,7 +17,8 @@
     "lua",
     "bundle",
     "require",
-    "scripting"
+    "scripting",
+    "macros"
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
@@ -207,17 +208,28 @@
           "type": "string",
           "default": "",
           "description": "Optional darklua executable override. Leave empty to use the executable bundled with the extension."
+        },
+        "ezLuauUtility.macros.file": {
+          "type": "string",
+          "default": "ez-luau.macros.luau",
+          "scope": "resource",
+          "description": "Workspace-relative Luau file that returns build-time macro functions. Macros are enabled only when this file exists and the workspace is trusted."
+        },
+        "ezLuauUtility.lute.path": {
+          "type": "string",
+          "default": "",
+          "description": "Optional Lute executable override used to run build-time macros. Leave empty to use the executable bundled with the extension."
         }
       }
     }
   },
   "scripts": {
     "check-types": "tsc --noEmit",
-    "test": "tsx --test test/compiler.test.ts test/darklua.test.ts test/battleSettings.test.ts test/output.test.ts test/policies.test.ts test/remoteApi.test.ts test/deeplink.test.ts test/adb.test.ts test/manifest.test.ts",
+    "test": "tsx --test test/compiler.test.ts test/darklua.test.ts test/lute.test.ts test/battleSettings.test.ts test/output.test.ts test/policies.test.ts test/remoteApi.test.ts test/deeplink.test.ts test/adb.test.ts test/desktop.test.ts test/manifest.test.ts",
     "build": "npm run check-types && node esbuild.mjs",
     "watch": "node esbuild.mjs --watch",
     "package": "npm run check-types && node esbuild.mjs --production",
-    "package:vsix": "vsce package --out ez-luau-utility-0.3.1.vsix",
+    "package:vsix": "vsce package --out ez-luau-utility-0.5.2.vsix",
     "vscode:prepublish": "npm run package"
   },
   "devDependencies": {
@@ -227,5 +239,16 @@
     "esbuild": "^0.28.2",
     "tsx": "^4.23.12",
     "typescript": "^5.9.3"
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Build-time macros execute workspace code and are disabled until the workspace is trusted.",
+      "restrictedConfigurations": [
+        "ezLuauUtility.darklua.path",
+        "ezLuauUtility.lute.path",
+        "ezLuauUtility.macros.file"
+      ]
+    }
   }
 }

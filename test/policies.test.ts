@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { GENERATED_MARKER } from "../src/output";
 import {
   bundleUploadLabel,
   outputConflict,
@@ -30,23 +29,12 @@ test("falls back to disk when no matching buffer is open", async () => {
   assert.equal(result, "saved contents");
 });
 
-test("blocks dirty output buffers and non-generated existing files", () => {
-  assert.equal(
-    outputConflict({ exists: true, isDirty: true, contents: GENERATED_MARKER }),
-    "dirty-buffer"
-  );
-  assert.equal(
-    outputConflict({ exists: true, isDirty: false, contents: "user-authored" }),
-    "unowned-file"
-  );
+test("blocks output files with unsaved changes", () => {
+  assert.equal(outputConflict({ isDirty: true }), "dirty-buffer");
 });
 
-test("allows new outputs and marked generated outputs", () => {
-  assert.equal(outputConflict({ exists: false, isDirty: false }), undefined);
-  assert.equal(
-    outputConflict({ exists: true, isDirty: false, contents: GENERATED_MARKER }),
-    undefined
-  );
+test("overwrites saved outputs", () => {
+  assert.equal(outputConflict({ isDirty: false }), undefined);
 });
 
 test("offers bundling for every remote upload action when supported", () => {

@@ -1,22 +1,12 @@
-import { hasGeneratedMarker } from "./output";
-
-export type OutputConflict = "dirty-buffer" | "unowned-file";
+export type OutputConflict = "dirty-buffer";
 export type RemoteUploadVerb = "Create" | "Upload" | "Overwrite";
 
+// .bundle.luau files belong to the extension: they are never used as
+// inputs, so existing ones are overwritten unless they have unsaved edits.
 export function outputConflict(input: {
-  readonly exists: boolean;
   readonly isDirty: boolean;
-  readonly contents?: string;
 }): OutputConflict | undefined {
-  if (input.isDirty) {
-    return "dirty-buffer";
-  }
-
-  if (input.exists && !hasGeneratedMarker(input.contents ?? "")) {
-    return "unowned-file";
-  }
-
-  return undefined;
+  return input.isDirty ? "dirty-buffer" : undefined;
 }
 
 export async function preferBufferedText(

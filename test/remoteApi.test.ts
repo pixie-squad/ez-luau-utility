@@ -197,6 +197,56 @@ test("checks the current user before listing scripts and refreshes an expired se
   ]);
 });
 
+test("reads the user UUID from the deployed /api/users/me user_id field", async () => {
+  const store = new MemoryRemoteStore();
+  store.session = { baseUrl: BASE_URL, cookie: "token=valid" };
+  const fetch: RemoteFetch = async (input) => {
+    assert.equal(String(input), `${BASE_URL}/api/users/me`);
+    return jsonResponse({
+      user_id: USER_UUID,
+      name: "me",
+      username: "mee",
+      has_password: true,
+      has_connect_email: true
+    });
+  };
+  const api = makeApi(store, fetch);
+
+  assert.deepEqual(await api.getAuthenticatedUser(), { userUuid: USER_UUID });
+});
+
+test("reads script UUIDs from the deployed script_id field", async () => {
+  const store = authenticatedStore();
+  const api = makeApi(store, async (input) =>
+    String(input) === `${BASE_URL}/api/users/me`
+      ? jsonResponse({ user_id: USER_UUID })
+      : jsonResponse([
+          {
+            script_id: SCRIPT_UUID,
+            name: "stack overflow",
+            description: null,
+            created_at: "2026-08-16T18:26:49.282334Z",
+            updated_at: "2026-08-19T10:17:31.577343Z",
+            published_at: null,
+            author_uuid: USER_UUID,
+            author_name: "me",
+            is_favorite: false
+          }
+        ])
+  );
+
+  assert.deepEqual(await api.listScripts(USER_UUID), [
+    {
+      uuid: SCRIPT_UUID,
+      author_uuid: USER_UUID,
+      name: "stack overflow",
+      created_at: "2026-08-16T18:26:49.282334Z",
+      updated_at: "2026-08-19T10:17:31.577343Z",
+      published_at: null
+    }
+  ]);
+});
+
 test("uploads the exact content as JSON with the authenticated cookie", async () => {
   const store = new MemoryRemoteStore();
   store.session = { baseUrl: BASE_URL, cookie: "token=ready" };
@@ -273,7 +323,7 @@ test("rejects malformed content and script-list responses", async (t) => {
     await assert.rejects(
       api.listScripts(USER_UUID),
       (error: unknown) =>
-        error instanceof RemoteApiError && /invalid uuid field/.test(error.message)
+        error instanceof RemoteApiError && /invalid script_id field/.test(error.message)
     );
   });
 
